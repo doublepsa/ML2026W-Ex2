@@ -1,0 +1,123 @@
+---
+title: "HAR kNN — fast standalone test"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+## Why the original was slow
+
+160 configs × 5 folds = 800 fits, each refitting PCA on ~8k×561.
+This version: 7 configs, PCA precomputed once, parallel folds.
+
+```{r libraries}
+library(readr)
+library(dplyr)
+library(magrittr)
+library(tidymodels)
+library(tictoc)
+library(doParallel)
+library(parsnip)
+```
+
+```{r load}
+# Path to your ARFF file — change if needed
+arff_path <- "dataset_1478.arff"
+
+harData <- read_csv(arff_path, skip = 566, col_names = FALSE)
+colnames(harData) <- c(paste0("V", 1:561), "target")
+
+activity_names <- c("walking", "walking_upstairs", "walking_downstairs",
+                    "sitting", "standing", "laying")
+harData %<>% mutate(target = factor(target, labels = activity_names))
+
+table(harData$target)
+```
+
+```{r split}
+set.seed(42)
+split <- initial_split(harData, strata = target, prop = 0.8)
+train <- training(split); test <- testing(split)
+folds <- vfold_cv(train, v = 5, strata = target)
+
+bal_accuracy2 <- metric_tweak("bal_accuracy2", bal_accuracy,
+                              estimator = "macro_weighted")
+metrics_bin <- metric_set(yardstick::roc_auc, yardstick::accuracy,
+                          yardstick::f_meas, bal_accuracy2)
+```
+
+## kNN (fast version)
+
+```{r knn}
+tic()
+
+# 1) PCA + scaling done ONCE on train, baked outside CV (no refits)
+rec_knn <- recipe(target ~ ., data = train) |>
+  step_zv(all_numeric_predictors()) |>
+  step_normalize(all_numeric_predictors()) |>
+  step_pca(all_numeric_predictors(), threshold = 0.90)
+
+prep_knn <- prep(rec_knn)
+train_pca <- bake(prep_knn, train)
+test_pca  <- bake(prep_knn, test)
+cat("Features: 561 ->", ncol(train_pca) - 1, "PCs\n")
+
+# 2) kNN on reduced data, small grid: 7 configs (was 160)
+mod_knn <- nearest_neighbor(
+  mode = "classification",
+  neighbors = tune(), weight_func = "triangular", dist_power = 1
+) |> set_engine("kknn")
+
+grid_knn <- tibble(neighbors = c(1, 3, 5, 7, 9, 11, 15))
+
+# 3) Parallel folds
+registerDoParallel(cores = parallel::detectCores())
+ctrl <- control_grid(save_pred = FALSE, verbose = TRUE)
+
+res_knn <- tune_grid(
+  mod_knn, target ~ ., resamples = vfold_cv(train_pca, v = 5, strata = target),
+  grid = grid_knn, metrics = metrics_bin, control = ctrl
+)
+stopImplicitCluster()
+
+autoplot(res_knn)
+show_best(res_knn, metric = "accuracy", n = 5)
+show_best(res_knn, metric = "roc_auc", n = 5)
+
+# 4) Best model 
+best_knn <- select_by_one_std_err(res_knn, metric = "accuracy", desc(neighbors))
+print(best_knn)
+
+wf_knn <- workflow() %>% add_model(mod_knn) %>% add_formula(target ~ .)
+final_knn <- finalize_workflow(wf_knn, best_knn)
+library(workflows); library(parsnip) # registers fit.workflow method
+fit_knn <- parsnip::fit(final_knn, data = train_pca)
+
+# 5) Holdout evaluation
+pr <- predict(fit_knn, test_pca, type = "prob")
+cl <- predict(fit_knn, test_pca, type = "class")
+eval_df <- bind_cols(test_pca %>% select(target), pr, cl)
+
+knn_metrics <- bind_rows(
+  yardstick::accuracy(eval_df, truth = target, estimate = .pred_class),
+  f_meas(eval_df, truth = target, estimate = .pred_class),
+  bal_accuracy2(eval_df, truth = target, estimate = .pred_class),
+  roc_auc(eval_df, truth = target,
+          !!!syms(names(eval_df[-c(1, ncol(eval_df))])))
+)
+print(knn_metrics)
+write_csv(knn_metrics, "har_knn_test_metrics.csv")
+
+table(True = test_pca$target, Predicted = eval_df$.pred_class)
+
+toc()
+```
+
+## Notes
+
+- If still slow: reduce `neighbors` grid further, or use `v = 3` folds for tuning.
+- For the report: compare runtime with/without PCA and parallel on/off — same accuracy should hold.
