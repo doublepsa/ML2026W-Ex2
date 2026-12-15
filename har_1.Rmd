@@ -1,0 +1,263 @@
+---
+title: "R Notebook"
+output:
+  pdf_document: default
+  html_notebook: default
+---
+# Human Activity Recognition (HAR)
+```{r}
+# libraries
+library(readr)
+library(dplyr)
+library(magrittr)
+library(scales)
+library(tidymodels)
+library(forcats)
+library(rpart.plot)
+library(bnclassify)
+library(ggplot2)
+library(tictoc)
+```
+
+```{r}
+# loading dataset
+harData <- read_csv("dataset_1478.arff", skip = 566,
+                    col_names = FALSE)
+har_names <- paste0("V", 1:561)
+colnames(harData) <- c(har_names, "target")
+harData %<>% mutate(target = factor(target)) # 6 activities
+
+#  check on structure
+table(harData$target)
+summary(harData[, 1:5])
+
+sum(is.na(harData))
+
+
+activity_names <- c("walking", "walking_upstairs", "walking_downstairs",
+                    "sitting", "standing", "laying")
+harData %<>% mutate(target = factor(target, labels = activity_names))
+table(harData$target)
+```
+
+```{r}
+# 5-fold CV and metrics
+set.seed(42)
+split <- initial_split(harData, strata = target, prop = 0.8)
+train <- training(split); test <- testing(split)
+folds <- vfold_cv(train, v = 5, strata = target)
+
+bal_accuracy2 = metric_tweak("bal_accuracy2", bal_accuracy,
+                             estimator = "macro_weighted")
+metrics_bin <- metric_set(
+  yardstick::roc_auc,
+  yardstick::accuracy,
+  yardstick::f_meas,
+  bal_accuracy2
+)
+```
+
+```{r}
+#### kNN ####
+
+rec_knn <- recipe(target ~ ., data = train) |>
+  step_zv(all_numeric_predictors()) |>
+  step_normalize(all_numeric_predictors()) |>
+  step_pca(all_numeric_predictors(), threshold = 0.90)
+
+mod_knn <- nearest_neighbor(
+  mode = "classification",
+  neighbors = tune(), weight_func = tune(), dist_power = tune()
+) |> set_engine("kknn")
+
+wf_knn <- workflow() |> add_recipe(rec_knn) |> add_model(mod_knn)
+
+tiny_grid <- tidyr::crossing(
+  neighbors = 1:20,
+  weight_func = c("rectangular", "triangular", "inv", "gaussian"),
+  dist_power = 1:2
+)
+
+options(tidymodels.dark = TRUE)
+ctrl <- tune::control_grid(save_pred = TRUE, save_workflow = TRUE, verbose = TRUE)
+
+tic()
+res_knn <- tune_grid(
+  wf_knn, resamples = folds, grid = tiny_grid,
+  metrics = metrics_bin, control = ctrl
+)
+toc()
+autoplot(res_knn)
+
+show_best(res_knn, metric = "roc_auc", n = 5)
+show_best(res_knn, metric = "f_meas", n = 5)
+show_best(res_knn, metric = "bal_accuracy2", n = 5)
+show_best(res_knn, metric = "accuracy", n = 5)
+
+select_by_one_std_err(res_knn, metric = "roc_auc", desc(neighbors))
+select_by_one_std_err(res_knn, metric = "f_meas", desc(neighbors))
+select_by_one_std_err(res_knn, metric = "bal_accuracy2", desc(neighbors))
+select_by_one_std_err(res_knn, metric = "accuracy", desc(neighbors))
+
+best_knn <- select_by_one_std_err(res_knn, metric = "accuracy", desc(neighbors))
+final_knn <- finalize_workflow(wf_knn, best_knn)
+
+last_knn <- last_fit(final_knn, split, metrics = metrics_bin)
+knn_metrics <- collect_metrics(last_knn)
+print(knn_metrics)
+write_csv(knn_metrics, "har_knn_test_metrics.csv")
+
+# confusion matrix
+table(True = test$target, Predicted = last_knn[[5]][[1]]$`.pred_class`)
+```
+```{r}
+#### Decision Tree ####
+
+rec_tree <- recipe(target ~ ., data = train) |>
+  step_zv(all_numeric_predictors())
+
+mod_tree <- decision_tree(
+  cost_complexity = tune(),
+  tree_depth = tune(),
+  min_n = tune()
+) |>
+  set_engine("rpart") |>
+  set_mode("classification")
+
+wf_tree <- workflow() |> add_recipe(rec_tree) |> add_model(mod_tree)
+
+grid_tree <- grid_regular(
+  cost_complexity(range = c(-4, 0)),
+  tree_depth(range = c(3L, 17L)),
+  min_n(range = c(5L, 40L)),
+  levels = c(6, 6, 8)
+)
+
+options(tidymodels.dark = TRUE)
+ctrl <- tune::control_grid(save_pred = TRUE, save_workflow = TRUE, verbose = TRUE)
+
+tic()
+res_tree <- tune::tune_grid(wf_tree, resamples = folds, grid = grid_tree,
+                            metrics = metrics_bin, control = ctrl)
+toc()
+autoplot(res_tree)
+
+show_best(res_tree, metric = "roc_auc", n = 5)
+show_best(res_tree, metric = "f_meas", n = 5)
+show_best(res_tree, metric = "bal_accuracy2", n = 5)
+show_best(res_tree, metric = "accuracy", n = 5)
+
+select_by_one_std_err(res_tree, metric = "roc_auc", tree_depth)
+select_by_one_std_err(res_tree, metric = "f_meas", tree_depth)
+select_by_one_std_err(res_tree, metric = "bal_accuracy2", tree_depth)
+select_by_one_std_err(res_tree, metric = "accuracy", tree_depth)
+
+best_tree <- select_by_one_std_err(res_tree, metric = "roc_auc", tree_depth)
+final_tree <- finalize_workflow(wf_tree, best_tree)
+
+tic()
+last_tree <- last_fit(final_tree, split, metrics = metrics_bin)
+toc()
+tree_metrics <- collect_metrics(last_tree)
+print(tree_metrics)
+write_csv(tree_metrics, "har_tree_test_metrics.csv")
+
+# confusion matrix
+table(True = test$target, Predicted = last_tree[[5]][[1]]$`.pred_class`)
+
+final_workflow_fit <- extract_workflow(last_tree)
+final_tree_fit <- extract_fit_engine(final_workflow_fit)
+
+jpeg("har_tree.jpeg", width = 1200, height = 800, quality = 100, res = 150)
+par(mar = rep(0.2, 4))
+plot(final_tree_fit, compress = TRUE, branch = 0.5)
+text(final_tree_fit, use.n = TRUE)
+dev.off()
+```
+
+```{r}
+### Naive Bayes / TAN ####
+# bnclassify needs discrete predictors 
+rec_bn <- recipe(target ~ ., data = train) |>
+  step_zv(all_numeric_predictors()) |>
+  step_discretize(all_numeric_predictors(), options = list(
+    breaks = 10, method = "percent"
+  ))
+
+prep_bn <- prep(rec_bn, training = train)
+dis_train <- bake(prep_bn, train) |> as.data.frame() |> lapply(factor) |> as.data.frame()
+
+smooth_values = c(0.001, 0.01, 0.1, 0.5, 1.0, 2.0, 5, 10)
+results <- list()
+
+# fit TAN (fallback NB); with 561 features TAN is often too slow 
+bn_model <- try(tan_cl("target", dis_train), silent = TRUE)
+if (inherits(bn_model, "try-error")) bn_model <- nb("target", dis_train)
+
+for (i in 1:length(smooth_values)) {
+  partial_results <- list()
+  for (j in 1:nrow(folds)) {
+    df <- dis_train[folds[[1]][[j]][["in_id"]], ]
+    val <- dis_train[-folds[[1]][[j]][["in_id"]], ]
+    bn_fit <- lp(bn_model, df, smooth = smooth_values[i])
+    pr <- predict(bn_fit, val, prob = TRUE)
+    pred <- predict(bn_fit, val, prob = FALSE)
+    cv_eval <- data.frame(target = val$target, .pred_class = pred, pr)
+
+    partial_results[[j]] <- bind_rows(
+      yardstick::accuracy(cv_eval, truth = target, estimate = .pred_class),
+      f_meas(cv_eval, truth = target, estimate = .pred_class),
+      bal_accuracy2(cv_eval, truth = target, estimate = .pred_class),
+      roc_auc(cv_eval, truth = target, !!!syms(names(cv_eval[-c(1, 2)])))
+    )
+    partial_results[[j]] %<>% mutate(fold = j)
+  }
+  partial_df <- bind_rows(!!!partial_results)
+  results[[i]] <- partial_df |> group_by(.metric) |>
+    summarise(std_err = sd(.estimate) / sqrt(n()),
+              .estimate = mean(.estimate)) |>
+    mutate(smooth = smooth_values[i])
+}
+metrics_bn <- bind_rows(!!!results)
+
+metrics_bn |> filter(.metric == "roc_auc") |> arrange(desc(.estimate)) |> slice_head(n = 3)
+metrics_bn |> filter(.metric == "f_meas") |> arrange(desc(.estimate)) |> slice_head(n = 3)
+metrics_bn |> filter(.metric == "bal_accuracy2") |> arrange(desc(.estimate)) |> slice_head(n = 3)
+metrics_bn |> filter(.metric == "accuracy") |> arrange(desc(.estimate)) |> slice_head(n = 3)
+
+```
+
+```{r}
+
+# choose smoothing with low std_error and good performance (pick best)
+best_smooth <- metrics_bn |> filter(.metric == "accuracy") |> slice_max(.estimate, n = 1) |> pull(smooth)
+print(best_smooth)
+
+# final model on full training set
+dis_test <- bake(prep_bn, test) |> as.data.frame() |> lapply(factor) |> as.data.frame()
+dis_test <- bake(prep_bn, test) |> as.data.frame()
+for (v in names(dis_train)) dis_test[[v]] <- factor(dis_test[[v]], levels = levels(dis_train[[v]]))
+pr <- predict(final_bn, dis_test, prob = TRUE)
+pred <- predict(final_bn, dis_test, prob = FALSE)
+
+bn_eval <- data.frame(target = test$target, .pred_class = pred, pr)
+
+bn_metrics <- bind_rows(
+  yardstick::accuracy(bn_eval, truth = target, estimate = .pred_class),
+  f_meas(bn_eval, truth = target, estimate = .pred_class),
+  bal_accuracy2(bn_eval, truth = target, estimate = .pred_class),
+  roc_auc(bn_eval, truth = target, !!!syms(names(bn_eval[-c(1, 2)])))
+)
+print(bn_metrics)
+write_csv(bn_metrics, "har_bn_test_metrics.csv")
+
+# confusion matrix
+table(True = test$target, Predicted = pred)
+
+ggplot(aes(x = smooth, y = .estimate, color = .metric), data = metrics_bn) +
+  geom_line() +
+  geom_point()
+```
+
+
+
