@@ -1,0 +1,13 @@
+classifier,step,seconds
+kNN,CV tuning (10 settings x 5 folds),300.139
+kNN unscaled,CV tuning (10 settings x 5 folds),307.23699999999997
+kNN,final fit + holdout prediction,25.144999999999982
+kNN,CV tuning (14 settings x 5 folds),405.2009999999991
+kNN unscaled,CV tuning (14 settings x 5 folds),347.65500000000065
+kNN,final fit + holdout prediction,24.63500000000022
+kNN (class::knn),"scaling experiment, 2 x 7 k x 5 folds",170.60699999999997
+kNN,final fit + holdout prediction,22.836999999999534
+Decision tree,CV tuning (48 settings x 5 folds),304.41599999999926
+Decision tree,final fit + holdout prediction,2.721000000001368
+Naive Bayes/TAN,CV tuning (6 settings x 5 folds),4.74199999999837
+Naive Bayes/TAN,final fit + holdout prediction,0.9369999999998981
