@@ -1,0 +1,5 @@
+.metric,.estimator,.estimate
+accuracy,multiclass,0.9403780901599612
+f_meas,macro,0.9411123734361478
+bal_accuracy2,macro_weighted,0.9640956782237431
+roc_auc,hand_till,0.996004853192859
