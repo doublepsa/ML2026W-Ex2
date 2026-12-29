@@ -19,8 +19,10 @@ results_dir <- "results"
 dir.create(results_dir, showWarnings = FALSE)
 
 # metric used to pick the "best" setting - SAME for all classifiers
-# (classes are unequal in size -> balanced accuracy, not plain accuracy)
-select_metric <- "bal_accuracy2"
+# macro-F1: classes are unequal in size, and it is the Kaggle metric
+# (group decision). Our own f1_macro (see section 3), NOT yardstick's
+# f_meas, which ignores classes that are never predicted.
+select_metric <- "f1_macro"
 
 
 # ---------------------------------------------------------------
@@ -73,12 +75,55 @@ folds <- vfold_cv(train, v = 5, strata = target)
 
 bal_accuracy2 <- metric_tweak("bal_accuracy2", bal_accuracy,
                               estimator = "macro_weighted")
+# --- macro-F1 exactly as Kaggle computes it -------------------------
+# yardstick's f_meas DROPS classes that are never predicted (precision
+# undefined) and averages over the rest. A model that predicts only
+# "restaurant" then gets F1 = 0.55 instead of 0.14. Kaggle counts such
+# classes as F1 = 0. So we define our own macro-F1 that does the same.
+f1_macro_vec <- function(truth, estimate, estimator = NULL, na_rm = TRUE,
+                         case_weights = NULL, ...) {
+  if (na_rm) {
+    keep <- !is.na(truth) & !is.na(estimate)
+    truth <- truth[keep]; estimate <- estimate[keep]
+  }
+  f1 <- sapply(levels(truth), function(k) {
+    tp <- sum(estimate == k & truth == k)
+    fp <- sum(estimate == k & truth != k)
+    fn <- sum(estimate != k & truth == k)
+    if (tp == 0) 0 else 2 * tp / (2 * tp + fp + fn)
+  })
+  mean(f1)
+}
+f1_macro <- function(data, ...) UseMethod("f1_macro")
+f1_macro <- new_class_metric(f1_macro, direction = "maximize")
+f1_macro.data.frame <- function(data, truth, estimate, estimator = NULL,
+                                na_rm = TRUE, case_weights = NULL, ...) {
+  class_metric_summarizer(name = "f1_macro", fn = f1_macro_vec, data = data,
+                          truth = !!enquo(truth), estimate = !!enquo(estimate),
+                          na_rm = na_rm, case_weights = !!enquo(case_weights))
+}
+
 metrics_set <- metric_set(yardstick::roc_auc, yardstick::accuracy,
-                          yardstick::f_meas, bal_accuracy2)
+                          yardstick::f_meas, bal_accuracy2, f1_macro)
+
+# quick sanity check: a model predicting only class 1 must score low
+toy <- tibble(truth = factor(c(1, 2, 3, 4, 1), levels = 1:4),
+              pred  = factor(c(1, 1, 1, 1, 1), levels = 1:4))
+print(f1_macro(toy, truth, pred))   # should be about 0.14, not 0.57
 
 runtimes <- tibble(classifier = character(), step = character(), seconds = numeric())
 add_time <- function(rt, classifier, step, t) {
   bind_rows(rt, tibble(classifier = classifier, step = step, seconds = t[["elapsed"]]))
+}
+
+# 1-SE rule, same logic as Pedro's decision-tree code (primary_tumor/models.R):
+# best mean minus its std. error = cut-off; among all settings above the
+# cut-off take the simplest one (order given in ...), ties -> higher mean
+select_1se <- function(res, metric, ...) {
+  tbl <- collect_metrics(res) %>% filter(.metric == metric)
+  top <- tbl %>% slice_max(mean, n = 1, with_ties = FALSE)
+  tbl %>% filter(mean >= top$mean - top$std_err) %>%
+    arrange(..., desc(mean)) %>% slice(1)
 }
 
 # helper: CV result of the chosen setting + its holdout result in one table
@@ -101,13 +146,17 @@ rec_knn <- recipe(target ~ ., data = train) |>
   step_zv(all_predictors()) |>
   step_normalize(all_numeric_predictors())
 
-mod_knn <- nearest_neighbor(mode = "classification",
-                            neighbors = tune(), weight_func = tune()) |>
+mod_knn <- nearest_neighbor(mode = "classification", neighbors = tune(),
+                            weight_func = tune(), dist_power = tune()) |>
   set_engine("kknn")
 
-# small grid on purpose: 10 000 rows make kNN slow (see har_knn_fast.Rmd)
-grid_knn <- tidyr::crossing(neighbors   = c(1, 5, 11, 21, 41, 61, 81),
-                            weight_func = c("rectangular", "triangular"))
+# Large data set -> only k is tuned (group decision, same as HAR);
+# weight_func and dist_power fixed as in the HAR script.
+# k values = the common grid of all data sets (1-21) + larger k,
+# because the optimum for Venue lies above 21.
+grid_knn <- tidyr::crossing(neighbors   = c(1, 3, 5, 7, 9, 11, 15, 21, 41, 61, 81),
+                            weight_func = "triangular",
+                            dist_power  = 1)
 
 ctrl <- control_grid(save_pred = FALSE, verbose = TRUE)
 
@@ -116,7 +165,7 @@ wf_knn <- workflow() |> add_recipe(rec_knn) |> add_model(mod_knn)
 t <- system.time(
   res_knn <- tune_grid(wf_knn, resamples = folds, grid = grid_knn,
                        metrics = metrics_set, control = ctrl))
-runtimes <- add_time(runtimes, "kNN", "CV tuning (14 settings x 5 folds)", t)
+runtimes <- add_time(runtimes, "kNN", "CV tuning (11 settings x 5 folds)", t)
 
 write_csv(collect_metrics(res_knn), file.path(results_dir, "venue_knn_cv.csv"))
 autoplot(res_knn, metric = select_metric)
@@ -129,6 +178,7 @@ ggsave(file.path(results_dir, "venue_knn_params.png"), width = 7, height = 4)
 # "without" step_normalize give identical results (we checked this).
 # For a real comparison we use class::knn, a plain kNN without any
 # internal scaling, on exactly the same CV folds.
+
 macro_f1 <- function(truth, pred) {
   f1 <- sapply(levels(truth), function(k) {
     tp <- sum(pred == k & truth == k)
@@ -183,7 +233,7 @@ ggplot(knn_scaling, aes(neighbors, mean, colour = scaling)) +
        title = "Venue Types - plain kNN with and without scaling")
 ggsave(file.path(results_dir, "venue_knn_scaling.png"), width = 8, height = 4)
 
-best_knn  <- select_by_one_std_err(res_knn, metric = select_metric, desc(neighbors))
+best_knn  <- select_1se(res_knn, select_metric, desc(neighbors))   # larger k = simpler
 final_knn <- finalize_workflow(wf_knn, best_knn)
 t <- system.time(last_knn <- last_fit(final_knn, split, metrics = metrics_set))
 runtimes <- add_time(runtimes, "kNN", "final fit + holdout prediction", t)
@@ -205,21 +255,22 @@ mod_tree <- decision_tree(cost_complexity = tune(), tree_depth = tune(),
 
 wf_tree <- workflow() |> add_recipe(rec_tree) |> add_model(mod_tree)
 
+# same searched values as primary_tumor/models.R (96 settings)
 grid_tree <- grid_regular(cost_complexity(range = c(-4, -1)),
-                          tree_depth(range = c(3L, 15L)),
+                          tree_depth(range = c(3L, 17L)),
                           min_n(range = c(5L, 40L)),
-                          levels = c(4, 4, 3))      # 48 settings
+                          levels = c(4, 8, 3))
 
 t <- system.time(
   res_tree <- tune_grid(wf_tree, resamples = folds, grid = grid_tree,
                         metrics = metrics_set, control = ctrl))
-runtimes <- add_time(runtimes, "Decision tree", "CV tuning (48 settings x 5 folds)", t)
+runtimes <- add_time(runtimes, "Decision tree", "CV tuning (96 settings x 5 folds)", t)
 
 write_csv(collect_metrics(res_tree), file.path(results_dir, "venue_tree_cv.csv"))
 autoplot(res_tree, metric = select_metric)
 ggsave(file.path(results_dir, "venue_tree_params.png"), width = 8, height = 5)
 
-best_tree  <- select_by_one_std_err(res_tree, metric = select_metric, tree_depth)
+best_tree  <- select_1se(res_tree, select_metric, tree_depth)   # shallower = simpler
 final_tree <- finalize_workflow(wf_tree, best_tree)
 t <- system.time(last_tree <- last_fit(final_tree, split, metrics = metrics_set))
 runtimes <- add_time(runtimes, "Decision tree", "final fit + holdout prediction", t)
@@ -261,6 +312,7 @@ bn_metrics <- function(model, data) {
   bind_rows(
     yardstick::accuracy(ev, truth = target, estimate = .pred_class),
     f_meas(ev, truth = target, estimate = .pred_class),
+    f1_macro(ev, truth = target, estimate = .pred_class),
     bal_accuracy2(ev, truth = target, estimate = .pred_class),
     roc_auc(ev, truth = target, !!!syms(names(ev)[-c(1, 2)]))
   )
@@ -313,6 +365,19 @@ write_csv(runtimes,    file.path(results_dir, "venue_runtimes.csv"))
 
 best_settings <- list(knn = best_knn, tree = best_tree, bn_smooth = best_smooth)
 print(best_settings)
+
+# save the main objects, so the report script can load them without re-running
+# (grid-search result + final model per classifier, as agreed in the group)
+saveRDS(res_knn,       file.path(results_dir, "venue_knn_grid.rds"))
+saveRDS(last_knn,      file.path(results_dir, "venue_knn_final.rds"))
+saveRDS(res_tree,      file.path(results_dir, "venue_tree_grid.rds"))
+saveRDS(last_tree,     file.path(results_dir, "venue_tree_final.rds"))
+saveRDS(bn_cv,         file.path(results_dir, "venue_bn_grid.rds"))
+saveRDS(final_bn,      file.path(results_dir, "venue_bn_final.rds"))
+saveRDS(knn_scaling,   file.path(results_dir, "venue_knn_scaling.rds"))
+saveRDS(summary_all,   file.path(results_dir, "venue_summary.rds"))
+saveRDS(runtimes,      file.path(results_dir, "venue_runtimes.rds"))
+saveRDS(best_settings, file.path(results_dir, "venue_best_settings.rds"))
 
 
 # ---------------------------------------------------------------
