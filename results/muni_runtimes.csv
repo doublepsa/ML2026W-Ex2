@@ -1,8 +1,0 @@
-classifier,step,seconds
-kNN,CV tuning (96 settings x 5 folds),15.869999999995343
-kNN,final fit + test prediction,0.1770000000251457
-kNN (class::knn),scaling experiment,0.4990000000107102
-Decision tree,CV tuning (96 settings x 5 folds),33.41699999998673
-Decision tree,final fit + test prediction,0.21799999999348074
-Naive Bayes,CV tuning (24 settings x 5 folds),9.341000000014901
-Naive Bayes,final fit + test prediction,0.1300000000046566
