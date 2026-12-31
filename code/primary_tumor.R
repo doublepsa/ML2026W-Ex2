@@ -1,3 +1,5 @@
+#IMPORTANT: Open inside the project, otherwise, the paths may not work properly
+
 #libraries
 library(tidymodels)
 library(tune)
@@ -110,7 +112,7 @@ add_time <- function(rt, classifier, step, t) {
 holdoutVsCV <- function(dataset, classifier, holdout, cv){
   aux <- holdout |> collect_metrics() |> mutate(configuration = "Holdout", .before=1)
   aux2 <- cv |> collect_metrics() |> mutate(configuration = "CV", .before=1)
-  aux %<>% rbind(aux2)
+  aux %<>% rbind(aux2) |> 
   select(configuration, .metric, .estimator, mean, std_err) |> 
     mutate(dataset = dataset, classifier = classifier, .before = 1)
 }
@@ -205,14 +207,23 @@ autoplot(res_knn)
 metrics_knn <- collect_metrics(res_knn)
 show_best(res_knn, metric = "bal_accuracy2", n = 20) |> View()
 
-#I select the best model here, because it's already the less complex
-selected_knn <- select_best(res_knn, metric = "bal_accuracy2")
-selected_knn # 21, rectangular, 0.1
+#this does not work, so I changed for the code below, after investigation above
+#select_by_one_std_err(res_knn, metric = "bal_accuracy2", desc(neighbors))
+
+best_tbl <- collect_metrics(res_knn) |> filter(.metric == "bal_accuracy2")
+top_row  <- best_tbl |> slice_max(mean, n = 1)
+cutoff   <- top_row$mean - top_row$std_err
+
+selected_knn <- best_tbl |>
+  filter(mean >= cutoff) |>
+  arrange(desc(neighbors), desc(mean)) |>
+  slice(1)
+selected_knn # 21, gaussian, 1
 
 wf_final <- finalize_workflow(wf_knn, selected_knn)
 
 # with vs without oversampling
-# had to define neighbors=1, bc the target has some very tiny levels
+# had to define neighbors=1, because the target has some very tiny levels
 rec_knn_with_smote <- recipe(target ~ ., data = train) |>
   step_novel(all_nominal_predictors()) |>
   step_impute_mode(all_nominal_predictors()) |>
@@ -242,7 +253,7 @@ res_knn_with_mode <- fit_resamples(wf_knn, resamples = folds, metrics = metrics_
 #but with a new level, rather than don't having nothing
 preprocess_compared2 <- withVsWithoutPreprocessing("primary_tumor", "kNN", 
                                                    res_knn_with_mode, res_knn, 
-                                                   selected_knn, 3, "imputation")
+                                                   selected_knn, 3, "imputation", "without")
 preprocess_compared %<>% bind_rows(preprocess_compared2)
 
 # CV vs holdout
@@ -263,7 +274,8 @@ hoVsCV <- holdoutVsCV("primary_tumor", "kNN", res_ho, res_cv)
 lf <- last_fit(wf_final, split, metrics = metrics_bin)
 
 #confusion matrix
-table(True= test$target, Predicted= lf[[5]][[1]]$`.pred_class`)
+knn_cm <- table(True= test$target, Predicted= lf[[5]][[1]]$`.pred_class`)
+knn_cm
 
 knn_metrics <- collect_metrics(lf)
 print(knn_metrics)
@@ -272,6 +284,9 @@ print(knn_metrics)
 # using this to plot nor for a table, we'll do that once we gather all the results from
 # every 12 final models
 saveRDS(knn_metrics, "results/primary_tumor/knn_test_metrics.rds")
+knn_cm <- as.data.frame.matrix(knn_cm)
+write.csv2(knn_cm, "results/primary_tumor/knn_cm.csv", row.names = T)
+saveRDS(selected_knn, "results/primary_tumor/selected_knn.rds")
 
 ####Decision Tree####
 rec_tree <- recipe(target ~ ., data = train) |>
@@ -309,11 +324,9 @@ autoplot(res_tree)
 metrics_tree <- collect_metrics(res_tree)
 show_best(res_tree, metric = "bal_accuracy2", n = 20) |> View()
 
-#this does not work, so I changed for the code below, after investigation above
-#select_by_one_std_err(res_tree, metric = "bal_accuracy2", desc(neighbors))
-
+#select_by_one_std_err does not work properly, so I changed for the code below
 best_tbl <- collect_metrics(res_tree) |> filter(.metric == "bal_accuracy2")
-top_row  <- best_tbl |> slice_max(mean, n = 1)
+top_row  <- best_tbl |> slice_max(mean, n = 1, with_ties = F)
 cutoff   <- top_row$mean - top_row$std_err
 
 selected_tree <- best_tbl |>
@@ -379,7 +392,12 @@ print(tree_metrics)
 saveRDS(tree_metrics, "results/primary_tumor/tree_test_metrics.rds")
 
 #confusion matrix
-table(True= test$target, Predicted= last_tree[[5]][[1]]$`.pred_class`)
+tree_cm <- table(True= test$target, Predicted= last_tree[[5]][[1]]$`.pred_class`)
+tree_cm
+
+tree_cm <- as.data.frame.matrix(tree_cm)
+write.csv2(tree_cm, "results/primary_tumor/tree_cm.csv", row.names = T)
+saveRDS(selected_tree, "results/primary_tumor/selected_tree.rds")
 
 final_workflow_fit <- extract_workflow(last_tree)
 final_tree_fit <- extract_fit_engine(final_workflow_fit)
@@ -420,7 +438,7 @@ autoplot(res_nb)
 metrics_nb <- collect_metrics(res_nb)
 show_best(res_nb, metric = "bal_accuracy2")
 
-#select_by_one_std_err does not work properly, so I changed for the manual code below
+#select_by_one_std_err did not work properly, so I changed for the manual code below
 
 best_tbl <- collect_metrics(res_nb) |> filter(.metric == "bal_accuracy2")
 top_row  <- best_tbl |> slice_max(mean, n = 1)
@@ -492,4 +510,9 @@ saveRDS(preprocess_compared, "results/primary_tumor/preprocessing.rds")
 saveRDS(runtimes, "results/primary_tumor/runtimes.rds")
 
 #confusion matrix
-table(True= test$target, Predicted= last_nb[[5]][[1]]$`.pred_class`)
+nb_cm <- table(True= test$target, Predicted= last_nb[[5]][[1]]$`.pred_class`)
+nb_cm
+
+nb_cm <- as.data.frame.matrix(nb_cm)
+write.csv2(nb_cm, "results/primary_tumor/nb_cm.csv", row.names = T)
+saveRDS(selected_nb, "results/primary_tumor/selected_nb.rds")
