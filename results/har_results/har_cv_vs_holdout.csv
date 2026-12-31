@@ -1,0 +1,31 @@
+dataset,classifier,configuration,.metric,.estimator,mean,std_err
+har,kNN,Holdout,accuracy,multiclass,0.976349302607641,NA
+har,kNN,Holdout,bal_accuracy2,macro_weighted,0.9856115334541677,NA
+har,kNN,Holdout,f1_macro,macro,0.9776671071395785,NA
+har,kNN,Holdout,f_meas,macro,0.9776671071395785,NA
+har,kNN,Holdout,roc_auc,hand_till,0.9989722456291451,NA
+har,kNN,CV,accuracy,multiclass,0.9804513528548842,0.0016224382064495247
+har,kNN,CV,bal_accuracy2,macro_weighted,0.9881137436163042,9.88028022648684e-4
+har,kNN,CV,f1_macro,macro,0.9814540045380595,0.0015880849605172886
+har,kNN,CV,f_meas,macro,0.9814540045380594,0.0015880849605172782
+har,kNN,CV,roc_auc,hand_till,0.9983883445065916,1.772821055557097e-4
+har,Decision Tree,Holdout,accuracy,multiclass,0.9302607640994542,NA
+har,Decision Tree,Holdout,bal_accuracy2,macro_weighted,0.9581328566976697,NA
+har,Decision Tree,Holdout,f1_macro,macro,0.9285448782179876,NA
+har,Decision Tree,Holdout,f_meas,macro,0.9285448782179875,NA
+har,Decision Tree,Holdout,roc_auc,hand_till,0.9643763954533233,NA
+har,Decision Tree,CV,accuracy,multiclass,0.9280008533043596,0.0019362715899570108
+har,Decision Tree,CV,bal_accuracy2,macro_weighted,0.956848465204053,0.0011574935323786734
+har,Decision Tree,CV,f1_macro,macro,0.9268067654927008,0.0019282721701649312
+har,Decision Tree,CV,f_meas,macro,0.9268067654927008,0.0019282721701649188
+har,Decision Tree,CV,roc_auc,hand_till,0.9663844863587572,0.001751392217834151
+har,Naive Bayes,Holdout,accuracy,multiclass,0.7895694360218314,NA
+har,Naive Bayes,Holdout,bal_accuracy2,macro_weighted,0.8739890583766369,NA
+har,Naive Bayes,Holdout,f1_macro,macro,0.7861585657974104,NA
+har,Naive Bayes,Holdout,f_meas,macro,0.7861585657974104,NA
+har,Naive Bayes,Holdout,roc_auc,hand_till,0.9614363834296986,NA
+har,Naive Bayes,CV,accuracy,multiclass,0.773078982906635,0.008761479128822301
+har,Naive Bayes,CV,bal_accuracy2,macro_weighted,0.8638836026532783,0.005223207577390596
+har,Naive Bayes,CV,f1_macro,macro,0.770442591579344,0.009109407054347917
+har,Naive Bayes,CV,f_meas,macro,0.770442591579344,0.009109407054347915
+har,Naive Bayes,CV,roc_auc,hand_till,0.9586313719660551,0.0024768377176705826
