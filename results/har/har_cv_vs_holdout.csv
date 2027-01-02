@@ -1,0 +1,25 @@
+dataset;classifier;configuration;.metric;.estimator;mean;std_err
+har;kNN;Holdout;accuracy;multiclass;0,887063655030801;NA
+har;kNN;Holdout;bal_accuracy2;macro_weighted;0,932603593767844;NA
+har;kNN;Holdout;f1_macro;macro;0,882185577918086;NA
+har;kNN;Holdout;roc_auc;hand_till;0,974943990384395;NA
+har;kNN;CV;accuracy;multiclass;0,880122489397977;0,02070315917865514
+har;kNN;CV;bal_accuracy2;macro_weighted;0,927930537518419;0,01247458804309435
+har;kNN;CV;f1_macro;macro;0,878360884565665;0,02082546002419818
+har;kNN;CV;roc_auc;hand_till;0,975489638400817;0,00614260542865209
+har;Decision Tree;Holdout;accuracy;multiclass;0,833675564681725;NA
+har;Decision Tree;Holdout;bal_accuracy2;macro_weighted;0,901348428543723;NA
+har;Decision Tree;Holdout;f1_macro;macro;0,824973357090215;NA
+har;Decision Tree;Holdout;roc_auc;hand_till;0,950636304959315;NA
+har;Decision Tree;CV;accuracy;multiclass;0,872059407846815;0,02569473107192524
+har;Decision Tree;CV;bal_accuracy2;macro_weighted;0,923460444137738;0,01561143168808680
+har;Decision Tree;CV;f1_macro;macro;0,865193170309948;0,02594976581415896
+har;Decision Tree;CV;roc_auc;hand_till;0,965885012743539;0,00682865051623722
+har;Naive Bayes;Holdout;accuracy;multiclass;0,691307323750856;NA
+har;Naive Bayes;Holdout;bal_accuracy2;macro_weighted;0,814899562937452;NA
+har;Naive Bayes;Holdout;f1_macro;macro;0,672095455505394;NA
+har;Naive Bayes;Holdout;roc_auc;hand_till;0,943706641675463;NA
+har;Naive Bayes;CV;accuracy;multiclass;0,706006258803134;0,01772319342772506
+har;Naive Bayes;CV;bal_accuracy2;macro_weighted;0,823375248361232;0,01040905061515741
+har;Naive Bayes;CV;f1_macro;macro;0,709171744450193;0,01978283197379939
+har;Naive Bayes;CV;roc_auc;hand_till;0,949398866185752;0,00574242956994014

@@ -287,6 +287,7 @@ saveRDS(knn_metrics, "results/primary_tumor/knn_test_metrics.rds")
 knn_cm <- as.data.frame.matrix(knn_cm)
 write.csv2(knn_cm, "results/primary_tumor/knn_cm.csv", row.names = T)
 saveRDS(selected_knn, "results/primary_tumor/selected_knn.rds")
+saveRDS(metrics_knn, "results/primary_tumor/knn_grid.rds")
 
 ####Decision Tree####
 rec_tree <- recipe(target ~ ., data = train) |>
@@ -398,6 +399,7 @@ tree_cm
 tree_cm <- as.data.frame.matrix(tree_cm)
 write.csv2(tree_cm, "results/primary_tumor/tree_cm.csv", row.names = T)
 saveRDS(selected_tree, "results/primary_tumor/selected_tree.rds")
+saveRDS(metrics_tree, "results/primary_tumor/tree_grid.rds")
 
 final_workflow_fit <- extract_workflow(last_tree)
 final_tree_fit <- extract_fit_engine(final_workflow_fit)
@@ -508,6 +510,7 @@ saveRDS(nb_metrics, "results/primary_tumor/nb_test_metrics.rds")
 saveRDS(hoVsCV, "results/primary_tumor/hoVsCV.rds")
 saveRDS(preprocess_compared, "results/primary_tumor/preprocessing.rds")
 saveRDS(runtimes, "results/primary_tumor/runtimes.rds")
+saveRDS(metrics_nb, "results/primary_tumor/nb_grid.rds")
 
 #confusion matrix
 nb_cm <- table(True= test$target, Predicted= last_nb[[5]][[1]]$`.pred_class`)

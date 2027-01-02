@@ -1,0 +1,13 @@
+classifier;step;seconds
+kNN;CV tuning (8 settings x 5 folds) + pallelel;841,19000000000005
+kNN;scaling comparison (class::knn) + parallel;144,81999999999971
+kNN;CV (one model) + parallel;248,73000000000047
+kNN;Holdout (one model);184,09000000000015
+Decision Tree;CV tuning (96 settings x 5 folds) + parallel;633,32999999999993
+Decision Tree;CV (one model) + parallel;27,75000000000000
+Decision Tree;Holdout (one model);9,72000000000025
+Decision Tree;final fit + test prediction;11,63999999999942
+Naive Bayes;CV tuning (8 settings x 5 folds) + parallel;44,69999999999891
+Naive Bayes;CV (one model) + parallel;23,67000000000007
+Naive Bayes;Holdout (one model);6,48999999999978
+Naive Bayes;final fit + test prediction;7,94999999999891

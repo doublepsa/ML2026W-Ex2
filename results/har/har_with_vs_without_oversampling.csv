@@ -1,0 +1,7 @@
+dataset;classifier;configuration;.metric;.estimator;mean;std_err
+har;kNN;With scaling;accuracy;multiclass;0,830273007968758;0,01471563994990184
+har;kNN;With scaling;bal_accuracy2;macro_weighted;0,897809149116831;0,00892518322102098
+har;kNN;With scaling;f1_macro;macro;0,825851021924563;0,01527484101423967
+har;kNN;Without scaling;accuracy;multiclass;0,822961338435328;0,01055571821524339
+har;kNN;Without scaling;bal_accuracy2;macro_weighted;0,893455225632013;0,00634800861043616
+har;kNN;Without scaling;f1_macro;macro;0,818125780641032;0,00934382212599755

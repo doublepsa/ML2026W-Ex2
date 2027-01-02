@@ -1,0 +1,5 @@
+"";".metric";".estimator";".estimate";".config"
+"1";"accuracy";"multiclass";0,890736342042755;"pre0_mod0_post0"
+"2";"bal_accuracy2";"macro_weighted";0,934220205631361;"pre0_mod0_post0"
+"3";"f1_macro";"macro";0,887060055714844;"pre0_mod0_post0"
+"4";"roc_auc";"hand_till";0,979649302629083;"pre0_mod0_post0"
